@@ -4,19 +4,19 @@ agents/agent1_ingestion.py — Case Intake & Structuring
 Thin LangGraph wrapper around the existing ML pipeline.
 
 What this does:
-  1. Reads file paths from state (alerts_csv, transactions_csv,
-     customers_csv, accounts_csv).
-  2. Calls your already-written pipeline.run(paths) which returns
-     the full classification result.
+  1. Resolves input source from state:
+       a) S3 path  — downloads all 4 files from s3_bucket/s3_prefix/ to a temp dir
+       b) Local fallback — infers input_dir from transactions_csv (dev/testing only)
+  2. Calls pipeline.run_pipeline(input_dir) which returns the classification result.
   3. Parses that result into SARAgentState fields.
-  4. Sets the sar_worthy flag — if False, the graph exits here
-     and no LLM is ever called.
+  4. Sets the sar_worthy flag — if False, the graph exits here and no LLM is called.
 
-Your pipeline.py is the heavy lifter.
-This file is just the handshake between pipeline.py and LangGraph.
+S3 is the ONLY external storage interaction in the entire pipeline.
 """
 
 import logging
+import os
+import tempfile
 from datetime import datetime, timezone
 
 import sys
@@ -30,7 +30,7 @@ if str(_PROJECT_ROOT) not in sys.path:
 if str(_ML_DIR) not in sys.path:
     sys.path.insert(0, str(_ML_DIR))
 
-from state import SARState as SARAgentState
+from state import SARAgentState
 
 # ── Import your existing ML pipeline ──────────────────────────────────
 # pipeline.py lives at ml/hack-o-hire/pipeline.py
@@ -50,46 +50,51 @@ def agent1_ingestion(state: SARAgentState) -> SARAgentState:
     """
     LangGraph node for Agent 1.
 
-    Expects these keys in state on entry (set by main.py before graph.invoke):
-        case_id          : str  — e.g. "CASE-2026-007"
-        alerts_csv       : str  — absolute path to alerts CSV
-        transactions_csv : str  — absolute path to transactions CSV
-        customers_csv    : str  — absolute path to customers CSV
-        accounts_csv     : str  — absolute path to accounts CSV
+    Call 1 inputs (set by backend before graph.invoke):
+        case_id    : str — e.g. "CASE-2026-007"
+        s3_bucket  : str — S3 bucket containing the 4 input files
+        s3_prefix  : str — S3 key prefix (folder) inside the bucket
+
+    Dev/testing fallback (when s3_bucket is absent):
+        transactions_csv : str — local path; input_dir is inferred from its parent
 
     Sets on return:
-        sar_worthy, confidence_score, typology, risk_score,
-        structured_case, error_log
+        sar_worthy, confidence_score, typology, risk_score, error_log
+    Note: structured_case is NOT populated here — it arrives on Call 2 from backend.
     """
     case_id: str = state.get("case_id", f"CASE-UNKNOWN-{_ts()}")
     logger.info(f"Agent 1 — starting ingestion for {case_id}")
 
     errors: list[str] = []
+    _tmp_dir = None  # track temp dir for cleanup
 
-    # ── 1. Collect file paths from state ──────────────────────────
-    # ML pipeline expects an 'input_dir' containing the required CSVs/JSONs.
-    # We infer it from 'transactions_csv' or 'input_dir' in state.
-    input_dir = state.get("input_dir", "")
-    if not input_dir and state.get("transactions_csv"):
-        input_dir = str(Path(state.get("transactions_csv")).parent)
+    # ── 1. Resolve input_dir ───────────────────────────────────────
+    s3_bucket = state.get("s3_bucket", "")
+    s3_prefix = state.get("s3_prefix", "")
+
+    if s3_bucket:
+        # Production path: download all 4 files from S3 into a temp dir
+        input_dir, _tmp_dir, s3_errors = _fetch_from_s3(s3_bucket, s3_prefix, case_id)
+        errors.extend(s3_errors)
+        if not input_dir:
+            return _error_fallback(state, errors)
+    else:
+        # Dev/testing fallback: infer input_dir from transactions_csv local path
+        txn_csv = state.get("transactions_csv", "")
+        if txn_csv:
+            input_dir = str(Path(txn_csv).parent)
+            logger.info(f"Agent 1 [{case_id}] — using local fallback: {input_dir}")
+        else:
+            msg = (
+                f"[{_ts()}] Agent1 [{case_id}]: "
+                "No s3_bucket or transactions_csv in state. Cannot run ML pipeline."
+            )
+            logger.error(msg)
+            errors.append(msg)
+            return _error_fallback(state, errors)
 
     if not input_dir:
-        msg = (
-            f"[{_ts()}] Agent1 [{case_id}]: "
-            "Missing input_dir or transactions_csv in state. "
-            "Cannot run ML pipeline."
-        )
-        logger.error(msg)
-        # Conservative fallback: flag as SAR-worthy so a human reviews it.
-        return {
-            **state,
-            "sar_worthy":       True,
-            "confidence_score": 0.5,
-            "typology":         "Unknown",
-            "risk_score":       0.5,
-            "structured_case":  {},
-            "error_log":        [msg],
-        }
+        return _error_fallback(state, errors)
 
     # ── 2. Call your existing ML pipeline ─────────────────────────
     try:
@@ -101,39 +106,24 @@ def agent1_ingestion(state: SARAgentState) -> SARAgentState:
         msg = f"[{_ts()}] Agent1 [{case_id}]: ML pipeline raised an exception — {e}"
         logger.error(msg, exc_info=True)
         errors.append(msg)
-        # Conservative fallback
         result = {
             "sar_worthy":       True,
             "confidence_score": 0.5,
             "typology":         "Unknown",
             "risk_score":       0.5,
-            "structured_case":  {},
         }
+    finally:
+        # Clean up temp dir if we created one for S3 downloads
+        if _tmp_dir:
+            import shutil
+            shutil.rmtree(_tmp_dir, ignore_errors=True)
 
     # ── 3. Parse pipeline output ───────────────────────────────────
-    # pipeline.run() is expected to return a dict with these keys.
-    # If any key is missing we use a safe default and log it.
     sar_worthy       = bool(result.get("sar_worthy", True))
     confidence_score = float(result.get("confidence_score", 0.5))
     typology         = str(result.get("typology", "Unknown"))
     risk_score       = float(result.get("risk_score", 0.5))
-    structured_case  = result.get("structured_case", {})
 
-    # Validate structured_case has the three required keys
-    for required_key in ("customer", "accounts", "transactions"):
-        if required_key not in structured_case:
-            msg = (
-                f"[{_ts()}] Agent1 [{case_id}]: "
-                f"structured_case missing key '{required_key}' — "
-                "downstream agents may behave unexpectedly."
-            )
-            logger.warning(msg)
-            errors.append(msg)
-            structured_case.setdefault(
-                required_key, {} if required_key == "customer" else []
-            )
-
-    # ── 4. Log summary ─────────────────────────────────────────────
     logger.info(
         f"Agent 1 — {case_id} | "
         f"SAR-worthy: {sar_worthy} (conf: {confidence_score:.2f}) | "
@@ -146,17 +136,18 @@ def agent1_ingestion(state: SARAgentState) -> SARAgentState:
             "Pipeline exits here — no LLM will be called."
         )
 
-    # ── 5. Write to state ──────────────────────────────────────────
+    # ── 4. Write to state ──────────────────────────────────────────
+    # structured_case is NOT set here — it arrives on Call 2 from backend.
     return {
         **state,
         "sar_worthy":       sar_worthy,
         "confidence_score": round(confidence_score, 4),
         "typology":         typology,
         "risk_score":       round(risk_score, 4),
-        "structured_case":  structured_case,
         "error_log":        errors,
         # Initialise all downstream fields so LangGraph
         # never hits a KeyError on a conditional bypass path.
+        "structured_case":       state.get("structured_case", {}),
         "plan":                  state.get("plan", {}),
         "requires_enrichment":   state.get("requires_enrichment", False),
         "triggered_rules":       state.get("triggered_rules", []),
@@ -192,6 +183,72 @@ def route_after_ingestion(state: SARAgentState) -> str:
         )
     """
     return "planner" if state.get("sar_worthy", False) else "end"
+
+
+# ------------------------------------------------------------------ #
+# S3 fetch helper                                                     #
+# ------------------------------------------------------------------ #
+
+# Expected filenames inside the S3 prefix
+_S3_INPUT_FILES = [
+    "account_transactions.csv",
+    "transaction_alerts.csv",
+    "customer_kyc.json",
+    "case_management.json",
+]
+
+def _fetch_from_s3(
+    bucket: str, prefix: str, case_id: str
+) -> tuple[str, str, list[str]]:
+    """
+    Download all 4 input files from S3 into a temp directory.
+
+    Returns:
+        (input_dir, tmp_dir_path, errors)
+        input_dir is '' on failure so caller can detect and bail out.
+    """
+    errors: list[str] = []
+    try:
+        import boto3
+        from botocore.exceptions import BotoCoreError, ClientError
+    except ImportError:
+        msg = f"[{_ts()}] Agent1 [{case_id}]: boto3 not installed — cannot fetch from S3."
+        logger.error(msg)
+        return "", "", [msg]
+
+    tmp_dir = tempfile.mkdtemp(prefix=f"sar_{case_id}_")
+    s3 = boto3.client("s3")
+    prefix = prefix.rstrip("/")
+
+    for filename in _S3_INPUT_FILES:
+        key = f"{prefix}/{filename}"
+        local_path = os.path.join(tmp_dir, filename)
+        try:
+            s3.download_file(bucket, key, local_path)
+            logger.info(f"Agent 1 [{case_id}] — downloaded s3://{bucket}/{key}")
+        except Exception as e:
+            msg = f"[{_ts()}] Agent1 [{case_id}]: Failed to download s3://{bucket}/{key} — {e}"
+            logger.error(msg)
+            errors.append(msg)
+
+    # If none of the files downloaded, bail out
+    downloaded = [f for f in _S3_INPUT_FILES if os.path.exists(os.path.join(tmp_dir, f))]
+    if not downloaded:
+        return "", tmp_dir, errors
+
+    return tmp_dir, tmp_dir, errors
+
+
+def _error_fallback(state: SARAgentState, errors: list[str]) -> SARAgentState:
+    """Conservative fallback: flag as SAR-worthy so a human reviews it."""
+    return {
+        **state,
+        "sar_worthy":       True,
+        "confidence_score": 0.5,
+        "typology":         "Unknown",
+        "risk_score":       0.5,
+        "error_log":        errors,
+    }
 
 
 # ------------------------------------------------------------------ #

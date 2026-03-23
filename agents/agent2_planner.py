@@ -91,7 +91,7 @@ def agent2_planner(state: SARAgentState) -> SARAgentState:
     # data into the prompt (token cost + PII risk).
     customer_summary = {
         "customer_type":      customer.get("customer_type", "individual"),
-        "risk_rating":        customer.get("risk_rating", 0.3),
+        "risk_rating":        customer.get("risk_rating", "LOW"),
         "nationality":        customer.get("nationality", "IN"),
         "pep_flag":           bool(customer.get("pep_flag", False)),
         "previous_sar_count": int(customer.get("previous_sar_count", 0) or 0),
@@ -309,7 +309,7 @@ def _fallback_plan(state: SARAgentState) -> dict:
         if "international_analysis" not in modules:
             modules.append("international_analysis")
 
-    if pep_flag or previous_sar_count > 0 or customer.get("risk_rating", 0) > 0.70:
+    if pep_flag or previous_sar_count > 0 or _risk_rating_to_float(customer.get("risk_rating", "LOW")) > 0.70:
         modules.append("kyc_escalation")
 
     # ── Priority ───────────────────────────────────────────────────
@@ -354,6 +354,11 @@ def _write_state(
         "requires_enrichment": plan.get("requires_enrichment", False),
         "error_log":         errors,
     }
+
+
+def _risk_rating_to_float(rating: str) -> float:
+    """Map string risk_rating to a float for numeric comparisons."""
+    return {"LOW": 0.25, "MEDIUM": 0.55, "HIGH": 0.90}.get(str(rating).upper(), 0.25)
 
 
 def _ts() -> str:
