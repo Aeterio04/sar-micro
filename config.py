@@ -5,6 +5,7 @@ load_dotenv(r"C:\projects\agentic\agentic.env")
 
 LLM_MODE = os.getenv("LLM_MODE", "dev")
 DATABASE_URL = os.getenv("DATABASE_URL")
+VECTOR_DB_URL = os.getenv("VECTOR_DB_URL")
 AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
 
 def get_llm(temperature=0.3):
