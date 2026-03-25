@@ -349,6 +349,7 @@ def _build_example_query(
 # ═══════════════════════════════════════════════════════════════════════════════
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -438,6 +439,7 @@ def compile_and_generate(
 
     return {
         "sar_draft":        sar_draft,
+        "sar_context_tree": context_tree,
         "reasoning_traces": reasoning_traces,
         "error_log":        errors,
     }
@@ -541,17 +543,22 @@ def _parse_llm_response(
 ) -> tuple[str, list[dict], list[str]]:
     """
     Parse the LLM JSON response into (sar_draft, reasoning_traces, errors).
-    Strips markdown fences if present. Falls back gracefully on parse failure.
+
+    New schema: LLM returns { sar_sections: {...}, reasoning_traces: [...] }
+    sar_draft stored as JSON string of sar_sections for downstream consumers.
+    Falls back gracefully on parse failure.
     """
     errors: list[str] = []
 
-    # Strip markdown fences
+    # Strip markdown fences and control characters before attempting JSON parse
     text = raw
-    if text.startswith("```"):
-        text = text.split("```")[1]
-        if text.startswith("json"):
-            text = text[4:]
-        text = text.strip()
+    if "```" in text:
+        text = re.sub(r"```(?:json)?\s*", "", text)
+        text = text.replace("```", "").strip()
+
+    # Strip ALL control characters regardless of fences — must happen before json.loads
+    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
+    text = text.strip()
 
     try:
         parsed = json.loads(text)
@@ -559,19 +566,61 @@ def _parse_llm_response(
         msg = f"[{_ts()}] Agent5 [{case_id}]: LLM returned non-JSON — {e}. Storing raw output."
         logger.error(msg)
         errors.append(msg)
-        # Store raw text as draft so nothing is lost
         return raw, [], errors
 
-    sar_draft       = str(parsed.get("sar_narrative", ""))
-    reasoning_traces = parsed.get("reasoning_traces", [])
-
-    if not sar_draft:
-        msg = f"[{_ts()}] Agent5 [{case_id}]: LLM response missing 'sar_narrative' key."
+    # Support both new schema (sar_sections) and old flat schema (sar_narrative)
+    if "sar_sections" in parsed:
+        sar_sections = parsed["sar_sections"]
+        # Store sections as a JSON string — downstream can parse as needed
+        sar_draft = json.dumps(sar_sections, indent=2, ensure_ascii=False)
+    elif "sar_narrative" in parsed:
+        # Backward compat with old flat string schema
+        sar_draft = str(parsed["sar_narrative"])
+    else:
+        msg = f"[{_ts()}] Agent5 [{case_id}]: LLM response missing 'sar_sections' key."
         logger.warning(msg)
         errors.append(msg)
+        sar_draft = text
 
-    if not isinstance(reasoning_traces, list):
-        reasoning_traces = []
+    raw_traces = parsed.get("reasoning_traces", [])
+    if not isinstance(raw_traces, list):
+        raw_traces = []
+
+    # Validate and normalise each trace entry
+    reasoning_traces: list[dict] = []
+    for i, trace in enumerate(raw_traces):
+        if not isinstance(trace, dict):
+            continue
+
+        trace_id = str(trace.get("trace_id", f"RT-{i+1:03d}"))
+        if not trace_id.startswith("RT-"):
+            trace_id = f"RT-{i+1:03d}"
+
+        claim = str(trace.get("narrative_claim", trace.get("claim", ""))).strip()
+        if not claim:
+            continue
+
+        rule_id        = str(trace.get("rule_id", trace.get("source_ref", "UNKNOWN"))).strip()
+        regulatory_ref = str(trace.get("regulatory_ref", "N/A")).strip()
+        source_data    = str(trace.get("source_data_field", trace.get("evidence", ""))).strip()
+        severity       = str(trace.get("severity", "MEDIUM")).upper()
+        if severity not in ("HIGH", "MEDIUM", "LOW", "INFO"):
+            severity = "MEDIUM"
+
+        reasoning_traces.append({
+            "trace_id":          trace_id,
+            "narrative_claim":   claim,
+            "rule_id":           rule_id,
+            "regulatory_ref":    regulatory_ref,
+            "source_data_field": source_data,
+            "severity":          severity,
+            "confidence":        1.0,
+        })
+
+    logger.info(
+        f"Agent 5 [{case_id}] — parsed {len(reasoning_traces)} valid trace entries "
+        f"(dropped {len(raw_traces) - len(reasoning_traces)} malformed)"
+    )
 
     return sar_draft, reasoning_traces, errors
 
@@ -624,6 +673,7 @@ def agent5_narrative(state: SARAgentState) -> dict[str, Any]:
         errors.append(msg)
         return {
             "sar_draft":        "",
+            "sar_context_tree": {},
             "reasoning_traces": [],
             "error_log":        errors,
         }

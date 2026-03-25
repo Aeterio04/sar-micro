@@ -155,6 +155,7 @@ def agent1_ingestion(state: SARAgentState) -> SARAgentState:
         "cognitive_event_flow":  state.get("cognitive_event_flow", {}),
         "enrichment_data":       state.get("enrichment_data", {}),
         "sar_draft":             state.get("sar_draft", ""),
+        "sar_context_tree":      state.get("sar_context_tree", {}),
         "reasoning_traces":      state.get("reasoning_traces", []),
         "compliance_passed":     state.get("compliance_passed", False),
         "compliance_issues":     state.get("compliance_issues", []),

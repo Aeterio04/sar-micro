@@ -36,11 +36,17 @@ def extract_text_from_pdf(path: Path) -> str:
         for page in pdf.pages:
             text = page.extract_text()
             if text:
-                pages.append(text.strip())
+                pages.append(_sanitise(text.strip()))
     return "\n\n".join(pages)
 
 
+def _sanitise(text: str) -> str:
+    """Strip NUL bytes and other control chars that Postgres rejects."""
+    return text.replace("\x00", "").replace("\x0c", " ")
+
+
 def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
+    text = _sanitise(text)
     chunks = []
     start = 0
     while start < len(text):

@@ -187,9 +187,23 @@ class SARAgentState(TypedDict):
     # ------------------------------------------------------------------ #
 
     sar_draft: str
-    """Full SAR narrative text. OVERWRITTEN on each revision loop —
-    you always want the latest version, not an accumulation.
+    """SAR output from Agent 5. JSON string of sar_sections dict.
+    Parse with json.loads(sar_draft) to get the structured sections:
+      section1_subject_details      : dict
+      section2_narrative            : str (plain prose narrative)
+      section3_transaction_summary  : list of transaction dicts
+      section4_key_indicators       : dict
+      section5_analyst_declaration  : dict
+    OVERWRITTEN on each revision loop — always the latest version.
     Agent 7 persists the final value to SAR_narrative_versions in RDS."""
+
+    sar_context_tree: dict[str, Any]
+    """The full context tree built by Agent 5 before the LLM call.
+    Contains all 10 sections passed to the LLM:
+      case, subject, triggered_rules, quantified_indicators,
+      cognitive_event_flow, enrichment, rag_typology_reference,
+      rag_guidelines, rag_sar_examples, revision (if applicable).
+    Agent 6 reads this to cross-check narrative claims against source data."""
 
     reasoning_traces: Annotated[list[dict], operator.add]
     """Per-claim audit trail linking each SAR statement to a rule_id and

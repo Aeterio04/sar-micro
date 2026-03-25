@@ -40,23 +40,17 @@ def retrieve(query: str, top_k: int = 3) -> list[str]:
 def retrieve_from_folder(folder: str, query: str, top_k: int = 3) -> list[str]:
     """
     Semantic search scoped to a specific subfolder.
-
-    Uses a LIKE prefix filter on the filename column so only chunks
-    from that folder participate in the similarity ranking.
-
-    Args:
-        folder : subfolder name, e.g. 'typology', 'guideline how to',
-                 'sar case examples'
-        query  : free-text search query
-        top_k  : number of chunks to return
+    Normalises backslashes to forward slashes so Windows-indexed paths
+    match correctly regardless of OS.
     """
     query_vec = embed(query)
-    prefix    = folder.rstrip("/") + "/%"   # matches 'typology/structuring.pdf' etc.
+    # Normalise separator — Windows indexer stores 'typology\\structuring.pdf'
+    prefix = folder.replace("\\", "/").rstrip("/") + "/%"
     conn = _connect()
     cur  = conn.cursor()
     cur.execute(
         "SELECT chunk_text FROM sar_documents "
-        "WHERE filename LIKE %s "
+        "WHERE replace(filename, '\\', '/') LIKE %s "
         "ORDER BY embedding <=> %s::vector LIMIT %s",
         (prefix, query_vec, top_k),
     )

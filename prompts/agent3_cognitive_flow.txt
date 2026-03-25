@@ -35,9 +35,22 @@ YOUR OUTPUT must be a single valid JSON object with exactly these keys:
 }
 
 RULES:
+- Do NOT compute or infer any derived values (e.g., net flow, averages, totals beyond those explicitly provided in quantified_indicators).
+
+If a value is not explicitly present in the input, do not mention it.
 - Base every statement on the data provided. Do not invent transactions, amounts, or dates.
+-Every amount, date, and channel mentioned MUST exactly match a value from the transactions input.
+
+Do not approximate, round, or combine values.
+-Only use quantified_indicators if they directly strengthen the observed pattern. Do not include them otherwise.
+-Before generating the event_sequence, sort all transactions strictly by date. Use this sorted order for all reasoning.
+- Each step must logically connect to the previous step, forming a coherent flow of funds.
+- Significance must explicitly link the transaction to a typology pattern (e.g., threshold evasion, rapid movement, layering).
+-Describe observed patterns only. Do NOT infer sequences that are not explicitly supported by transaction order.
+- Each anomaly must explain why the observed fact deviates from expected or normal behaviour.
+- If conflicting signals exist, acknowledge uncertainty explicitly in the hypothesis.
 - event_sequence must be sorted chronologically by date.
 - key_anomalies must each reference a specific observable fact (amount, date, channel, counterparty country).
-- analyst_hypothesis must reference the typology label and at least two quantified_indicators.
+- analyst_hypothesis reference relevant quantified_indicators where meaningful.
 - If a field has no data to support it, use an empty list [] or empty string "" — never fabricate.
 - Output ONLY the JSON object. No markdown fences, no preamble, no explanation outside the JSON.

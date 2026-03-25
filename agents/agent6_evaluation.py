@@ -151,17 +151,9 @@ log = logging.getLogger("Agent6")
 # CONFIGURATION
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Using Google Gemini (free tier) instead of Anthropic Claude (paid)
-GEMINI_API_URL     = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
-GEMINI_API_KEY     = os.environ.get("GEMINI_API_KEY")
-GEMINI_MODEL       = "gemini-2.0-flash"
-MAX_TOKENS         = 1500
-
-if not GEMINI_API_KEY:
-    log.warning(
-        "[Agent6] GEMINI_API_KEY not set in environment. "
-        "LLM judge will fail. Set: export GEMINI_API_KEY='your-api-key'"
-    )
+# Using Groq via config.get_llm() — same LLM used by all other agents
+LLM_MODEL  = "llama-3.3-70b-versatile"
+MAX_TOKENS = 1500
 
 PASS_THRESHOLD     = 0.80   # quality_score >= 0.80 -> compliance_passed = True
 MAX_REVISIONS      = 3      # After 3 loops, pass to Agent 7 regardless
@@ -517,6 +509,7 @@ def _build_judge_prompt(
     triggered_rules:       list,
     enrichment_data:       dict,
     stage1_result:         dict,
+    sar_context_tree:      dict = None,
 ) -> tuple[str, str]:
     """
     Builds the system + user prompt for the LLM judge.
@@ -575,6 +568,25 @@ def _build_judge_prompt(
         f"  - {iss}" for iss in stage1_result.get("issues", [])
     ) or "  None"
 
+    # Summarise the context tree Agent 5 used — gives the judge ground truth
+    # to cross-check narrative claims against source data
+    context_tree_str = "(not available)"
+    if sar_context_tree:
+        try:
+            import json as _json
+            # Include case facts and triggered rules — skip RAG chunks (too verbose)
+            ct_summary = {
+                "case":                  sar_context_tree.get("case", {}),
+                "subject":               sar_context_tree.get("subject", {}),
+                "triggered_rules":       sar_context_tree.get("triggered_rules", {}),
+                "quantified_indicators": sar_context_tree.get("quantified_indicators", {}),
+                "cognitive_event_flow":  sar_context_tree.get("cognitive_event_flow", {}),
+                "enrichment":            sar_context_tree.get("enrichment", {}),
+            }
+            context_tree_str = _json.dumps(ct_summary, indent=2, default=str)
+        except Exception:
+            context_tree_str = "(serialisation error)"
+
     system_prompt = """You are a senior AML compliance officer and SAR quality judge at a regulated bank.
 You evaluate SAR (Suspicious Activity Report) narrative drafts for regulatory filing under PMLA 2002 and FIU-IND guidelines.
 
@@ -630,6 +642,11 @@ Rule Triggers:
 
 External Enrichment: {enrichment_str}
 
+────── SOURCE CONTEXT TREE (ground truth Agent 5 used) ──────
+Use this to verify that the narrative's factual claims match the actual case data.
+Cross-check amounts, dates, rule IDs, and typology signals against this.
+{context_tree_str}
+
 ────── TYPOLOGY MEMORY ──────
 Required narrative elements for '{canonical}' typology:
 {typology_elements}
@@ -646,6 +663,8 @@ Approved historical narrative template for '{canonical}':
 ────── INSTRUCTIONS ──────
 Score each dimension 0.0-1.0. Be specific and actionable in issues and revision_instructions.
 If a dimension is already strong, score it 0.90-1.00. Only penalise genuine deficiencies.
+Use the source context tree to verify transaction_accuracy — check that amounts and dates
+in the narrative match the actual case data.
 Respond with ONLY the JSON object described in the system prompt. No preamble."""
 
     return system_prompt, user_prompt
@@ -656,118 +675,82 @@ def _call_llm_judge(
     user_prompt:   str,
 ) -> dict | None:
     """
-    Call Google Gemini 2.0 Flash as the judge.
+    Call the LLM judge via config.get_llm() (Groq in dev, Bedrock in prod).
+    Retries up to 3 times with exponential backoff on rate limit errors.
     Returns parsed JSON dict or None on failure.
-    
-    Requires GEMINI_API_KEY environment variable to be set.
-    Get free API key from: https://aistudio.google.com/app/apikey
     """
-    if not GEMINI_API_KEY:
-        log.error("[LLM Judge] GEMINI_API_KEY not set - cannot invoke LLM")
-        return None
-    
-    try:
-        # Gemini API request format
-        request_body = {
-            "contents": [
-                {
-                    "role": "user",
-                    "parts": [
-                        {
-                            "text": f"{system_prompt}\n\n{user_prompt}"
-                        }
-                    ]
-                }
-            ],
-            "generationConfig": {
-                "temperature": 0.3,
-                "maxOutputTokens": MAX_TOKENS,
-            }
-        }
-        
-        response = requests.post(
-            f"{GEMINI_API_URL}?key={GEMINI_API_KEY}",
-            headers={"Content-Type": "application/json"},
-            json=request_body,
-            timeout=30,
-        )
+    import sys
+    from pathlib import Path
+    _ROOT = Path(__file__).resolve().parent.parent
+    if str(_ROOT) not in sys.path:
+        sys.path.insert(0, str(_ROOT))
 
-        if response.status_code != 200:
-            error_detail = response.text[:500]
-            log.warning(
-                f"[LLM Judge] HTTP {response.status_code}: {error_detail}"
-            )
-            return None
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from config import get_llm
 
-        data = response.json()
-        
-        # Extract text from Gemini response format
-        content_text = ""
-        if "candidates" in data and len(data["candidates"]) > 0:
-            candidate = data["candidates"][0]
-            if "content" in candidate and "parts" in candidate["content"]:
-                for part in candidate["content"]["parts"]:
-                    if "text" in part:
-                        content_text += part["text"]
-        
-        if not content_text:
-            log.warning("[LLM Judge] Empty response from API")
-            return None
+    max_retries = 3
+    for attempt in range(max_retries):
+        try:
+            llm = get_llm(temperature=0.3)
+            messages = [
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=user_prompt),
+            ]
+            response = llm.invoke(messages)
+            raw: str = response.content.strip()
 
-        # Strip markdown fences if present
-        clean = re.sub(r"```json|```", "", content_text).strip()
-        
-        # Parse JSON
-        result = json.loads(clean)
-        
-        # Validate required fields
-        if not isinstance(result, dict):
-            log.warning("[LLM Judge] Response is not a JSON object")
-            return None
-        
-        if "dimension_scores" not in result:
-            log.warning("[LLM Judge] Missing 'dimension_scores' in response")
-            return None
-        
-        # Validate dimension_scores structure
-        dim_scores = result.get("dimension_scores", {})
-        required_dims = {
-            "structural_completeness",
-            "transaction_accuracy",
-            "typology_alignment",
-            "language_compliance",
-            "semantic_coherence",
-        }
-        missing_dims = required_dims - set(dim_scores.keys())
-        if missing_dims:
-            log.warning(f"[LLM Judge] Missing dimensions: {missing_dims}")
-            return None
-        
-        # Validate all dimension scores are floats in [0, 1]
-        for dim, score in dim_scores.items():
-            try:
-                score_float = float(score)
-                if not (0.0 <= score_float <= 1.0):
-                    log.warning(f"[LLM Judge] Dimension '{dim}' score {score_float} out of range [0, 1]")
-                    return None
-            except (TypeError, ValueError):
-                log.warning(f"[LLM Judge] Dimension '{dim}' score is not a number: {score}")
+            # Strip markdown fences and control characters
+            clean = re.sub(r"```(?:json)?\s*", "", raw)
+            clean = clean.replace("```", "").strip()
+            clean = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", clean)
+
+            result = json.loads(clean)
+
+            if not isinstance(result, dict):
+                log.warning("[LLM Judge] Response is not a JSON object")
                 return None
-        
-        return result
 
-    except json.JSONDecodeError as e:
-        log.warning(f"[LLM Judge] JSON parse error: {e}")
-        return None
-    except requests.exceptions.Timeout:
-        log.warning("[LLM Judge] API call timed out (30s)")
-        return None
-    except requests.exceptions.RequestException as e:
-        log.warning(f"[LLM Judge] Request failed: {e}")
-        return None
-    except Exception as e:
-        log.warning(f"[LLM Judge] Unexpected error: {type(e).__name__}: {e}")
-        return None
+            if "dimension_scores" not in result:
+                log.warning("[LLM Judge] Missing 'dimension_scores' in response")
+                return None
+
+            dim_scores = result.get("dimension_scores", {})
+            required_dims = {
+                "structural_completeness", "transaction_accuracy",
+                "typology_alignment", "language_compliance", "semantic_coherence",
+            }
+            missing_dims = required_dims - set(dim_scores.keys())
+            if missing_dims:
+                log.warning(f"[LLM Judge] Missing dimensions: {missing_dims}")
+                return None
+
+            for dim, score in dim_scores.items():
+                try:
+                    score_float = float(score)
+                    if not (0.0 <= score_float <= 1.0):
+                        log.warning(f"[LLM Judge] Dimension '{dim}' score {score_float} out of range")
+                        return None
+                except (TypeError, ValueError):
+                    log.warning(f"[LLM Judge] Dimension '{dim}' score is not a number: {score}")
+                    return None
+
+            return result
+
+        except json.JSONDecodeError as e:
+            log.warning(f"[LLM Judge] JSON parse error: {e}")
+            return None
+        except Exception as e:
+            err_str = str(e).lower()
+            if "rate" in err_str or "429" in err_str or "too many" in err_str:
+                wait = 2 ** attempt  # 1s, 2s, 4s
+                log.warning(f"[LLM Judge] Rate limited — retrying in {wait}s (attempt {attempt+1}/{max_retries})")
+                time.sleep(wait)
+                continue
+            log.warning(f"[LLM Judge] Unexpected error: {type(e).__name__}: {e}")
+            return None
+
+    log.warning(f"[LLM Judge] All {max_retries} attempts exhausted due to rate limiting")
+    return None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -855,7 +838,7 @@ class Agent6ComplianceJudge:
     def __init__(self):
         log.info("[Agent6] Compliance Validation Agent initialised")
         log.info(f"[Agent6] Pass threshold: {PASS_THRESHOLD}  Max revisions: {MAX_REVISIONS}")
-        log.info(f"[Agent6] LLM model: {GEMINI_MODEL} (Google Gemini - Free Tier)")
+        log.info(f"[Agent6] LLM model: {LLM_MODEL} (Groq)")
 
     def evaluate(self, state: dict) -> dict:
         """
@@ -876,6 +859,7 @@ class Agent6ComplianceJudge:
         quantified_indicators = state.get("quantified_indicators", {})
         triggered_rules       = state.get("triggered_rules", [])
         enrichment_data       = state.get("enrichment_data", {})
+        sar_context_tree      = state.get("sar_context_tree", {})
 
         log.info("=" * 60)
         log.info(f"[Agent6] Evaluating case: {case_id}")
@@ -928,7 +912,7 @@ class Agent6ComplianceJudge:
             log.info("[Agent6] Stage 2: LLM-as-Judge invocation")
             sys_prompt, usr_prompt = _build_judge_prompt(
                 sar_draft, typology, structured_case, quantified_indicators,
-                triggered_rules, enrichment_data, s1
+                triggered_rules, enrichment_data, s1, sar_context_tree
             )
             s2 = _call_llm_judge(sys_prompt, usr_prompt)
 

@@ -101,7 +101,11 @@ def parse_llm_json(text: str, fallback: dict | list | None = None) -> dict | lis
     return fallback
 
 
-def parse_llm_json_strict(text: str) -> dict | list:
+def safe_parse_json(text: str, fallback: dict | list | None = None) -> dict | list | None:
+    """
+    Alias for parse_llm_json — kept for backward compatibility with agent2_planner.
+    """
+    return parse_llm_json(text, fallback=fallback)
     """
     Same as parse_llm_json but raises ValueError on failure instead of
     returning a fallback. Use this when a parse failure should halt the agent.
