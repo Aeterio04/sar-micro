@@ -421,6 +421,7 @@ def compile_and_generate(
         logger.info(f"Agent 5 [{case_id}] — calling LLM for SAR narrative")
         response = llm.invoke(messages)
         raw: str = response.content.strip()
+        logger.info(f"Agent 5 [{case_id}] — raw LLM response:\n{raw}")
     except Exception as e:
         msg = f"[{_ts()}] Agent5 [{case_id}]: LLM call failed — {e}"
         logger.error(msg, exc_info=True)
@@ -571,11 +572,11 @@ def _parse_llm_response(
     # Support both new schema (sar_sections) and old flat schema (sar_narrative)
     if "sar_sections" in parsed:
         sar_sections = parsed["sar_sections"]
-        # Store sections as a JSON string — downstream can parse as needed
         sar_draft = json.dumps(sar_sections, indent=2, ensure_ascii=False)
     elif "sar_narrative" in parsed:
-        # Backward compat with old flat string schema
-        sar_draft = str(parsed["sar_narrative"])
+        # prompt used sar_narrative key — treat identically
+        sar_sections = parsed["sar_narrative"]
+        sar_draft = json.dumps(sar_sections, indent=2, ensure_ascii=False)
     else:
         msg = f"[{_ts()}] Agent5 [{case_id}]: LLM response missing 'sar_sections' key."
         logger.warning(msg)
@@ -587,6 +588,8 @@ def _parse_llm_response(
         raw_traces = []
 
     # Validate and normalise each trace entry
+    # Accepts both the new schema (narrative_claim/rule_id/source_data_field/severity)
+    # and the prompt's schema (claim/source_type/source_value/confidence)
     reasoning_traces: list[dict] = []
     for i, trace in enumerate(raw_traces):
         if not isinstance(trace, dict):
@@ -596,14 +599,25 @@ def _parse_llm_response(
         if not trace_id.startswith("RT-"):
             trace_id = f"RT-{i+1:03d}"
 
+        # claim field — accept either key name
         claim = str(trace.get("narrative_claim", trace.get("claim", ""))).strip()
         if not claim:
             continue
 
-        rule_id        = str(trace.get("rule_id", trace.get("source_ref", "UNKNOWN"))).strip()
+        # rule_id — accept rule_id, source_ref, or source_type
+        rule_id = str(trace.get("rule_id", trace.get("source_ref", trace.get("source_type", "UNKNOWN")))).strip()
+
+        # regulatory_ref
         regulatory_ref = str(trace.get("regulatory_ref", "N/A")).strip()
-        source_data    = str(trace.get("source_data_field", trace.get("evidence", ""))).strip()
-        severity       = str(trace.get("severity", "MEDIUM")).upper()
+
+        # source data — accept source_data_field, evidence, or source_value
+        source_data = str(
+            trace.get("source_data_field", trace.get("evidence", trace.get("source_value", "")))
+        ).strip()
+
+        # severity — accept severity or map confidence string
+        raw_severity = trace.get("severity", trace.get("confidence", "MEDIUM"))
+        severity = str(raw_severity).upper()
         if severity not in ("HIGH", "MEDIUM", "LOW", "INFO"):
             severity = "MEDIUM"
 

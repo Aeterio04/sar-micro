@@ -167,6 +167,20 @@ if __name__ == "__main__":
         print("\n  SAR DRAFT:")
         print("  " + result["sar_draft"].replace("\n", "\n  "))
 
+    traces = result.get("reasoning_traces", [])
+    # Agent 6 appends its own trace entry — filter to only Agent 5 trace dicts
+    # (those have trace_id keys, Agent 6 entries have 'agent' key)
+    a5_traces = [t for t in traces if "trace_id" in t]
+    print(f"\n  REASONING TRACES ({len(a5_traces)} entries):")
+    if a5_traces:
+        for t in a5_traces:
+            print(f"    [{t.get('trace_id')}] {t.get('narrative_claim','')[:80]}")
+            print(f"           rule={t.get('rule_id')} | ref={t.get('regulatory_ref','N/A')[:50]}")
+            print(f"           data={t.get('source_data_field','')[:80]}")
+            print(f"           severity={t.get('severity')} | confidence={t.get('confidence')}")
+    else:
+        print("    (none — LLM did not return traces or parse failed)")
+
     cef = result.get("cognitive_event_flow", {})
     if cef:
         print("\n  COGNITIVE EVENT FLOW:")

@@ -88,7 +88,7 @@ class SARAgentState(TypedDict):
 
     structured_case: dict[str, Any]
     """Cleaned, structured case data sent by backend on Call 2.
-    Three required keys:
+    Four keys:
 
       customer: dict — KYC record. Key fields:
         risk_rating        : str  — 'LOW' | 'MEDIUM' | 'HIGH'  (NOT a float)
@@ -105,7 +105,7 @@ class SARAgentState(TypedDict):
 
       transactions: list[dict] — transaction records. Key fields per transaction:
         txn_id              : str
-        txn_date            : str  — ISO-8601 datetime string
+        txn_date            : str  — ISO-8601 datetime string (empty string if not available)
         txn_type            : str  — 'CREDIT' | 'DEBIT' | 'WIRE_OUT' | 'WIRE_IN' | 'INTERNAL_TRANSFER'
         amount              : float
         currency            : str  — ISO-4217 code e.g. 'INR', 'USD'
@@ -115,6 +115,11 @@ class SARAgentState(TypedDict):
         counterparty_country: str  — ISO-2 country code
         is_high_value       : bool
         velocity_score      : float  — 0.0–1.0
+
+      banks: list[dict] — banks involved in the case. Key fields per bank:
+        bank_name  : str
+        country    : str  — ISO-2 country code
+        swift_code : str
 
     NOTE on txn_type: Agent 3's rule engine checks for 'WIRE_OUT', 'WIRE_IN',
     'INTERNAL_TRANSFER', and 'CREDIT'. Ensure the backend maps RDS txn_type
