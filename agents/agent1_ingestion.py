@@ -190,12 +190,12 @@ def route_after_ingestion(state: SARAgentState) -> str:
 # S3 fetch helper                                                     #
 # ------------------------------------------------------------------ #
 
-# Expected filenames inside the S3 prefix
+# Expected filenames inside the S3 prefix — each file lives in its own subfolder
 _S3_INPUT_FILES = [
-    "account_transactions.csv",
-    "transaction_alerts.csv",
-    "customer_kyc.json",
-    "case_management.json",
+    ("account_transaction/account_transactions.csv",  "account_transactions.csv"),
+    ("transaction_alert/transaction_alerts.csv",      "transaction_alerts.csv"),
+    ("customer_kyc/customer_kyc.json",                "customer_kyc.json"),
+    ("case_export/case_management.json",              "case_management.json"),
 ]
 
 def _fetch_from_s3(
@@ -230,9 +230,9 @@ def _fetch_from_s3(
     s3 = session.client("s3")
     prefix = prefix.rstrip("/")
 
-    for filename in _S3_INPUT_FILES:
-        key = f"{prefix}/{filename}"
-        local_path = os.path.join(tmp_dir, filename)
+    for s3_subpath, local_filename in _S3_INPUT_FILES:
+        key = f"{prefix}/{s3_subpath}"
+        local_path = os.path.join(tmp_dir, local_filename)
         try:
             s3.download_file(bucket, key, local_path)
             logger.info(f"Agent 1 [{case_id}] — downloaded s3://{bucket}/{key}")
@@ -242,21 +242,22 @@ def _fetch_from_s3(
             errors.append(msg)
 
     # If none of the files downloaded, bail out
-    downloaded = [f for f in _S3_INPUT_FILES if os.path.exists(os.path.join(tmp_dir, f))]
+    downloaded = [fn for _, fn in _S3_INPUT_FILES if os.path.exists(os.path.join(tmp_dir, fn))]
     if not downloaded:
+        logger.error(f"Agent 1 [{case_id}]: No files downloaded from S3 — all 4 failed")
         return "", tmp_dir, errors
 
     return tmp_dir, tmp_dir, errors
 
 
 def _error_fallback(state: SARAgentState, errors: list[str]) -> SARAgentState:
-    """Conservative fallback: flag as SAR-worthy so a human reviews it."""
+    """S3 or pipeline failure — mark as not sar_worthy so the pipeline stops cleanly."""
     return {
         **state,
-        "sar_worthy":       True,
-        "confidence_score": 0.5,
+        "sar_worthy":       False,
+        "confidence_score": 0.0,
         "typology":         "Unknown",
-        "risk_score":       0.5,
+        "risk_score":       0.0,
         "error_log":        errors,
     }
 

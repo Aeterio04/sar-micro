@@ -230,6 +230,8 @@ def ingest(req: IngestRequest):
     from testing.nodes import node_agent1, route_after_agent1
 
     logger.info(f"Call 1 — ingestion for case {req.case_id}")
+    logger.info(f"  s3_bucket : {req.s3_bucket!r}")
+    logger.info(f"  s3_prefix : {req.case_id!r}  (derived from case_id)")
 
     # Build initial state — s3_prefix is the case_id (sub-folder inside the bucket)
     initial_state: dict = {
@@ -268,7 +270,7 @@ def ingest(req: IngestRequest):
     # Persist state for Call 2
     _state_store[req.case_id] = result
 
-    return IngestResponse(
+    response = IngestResponse(
         case_id          = req.case_id,
         sar_worthy       = bool(result.get("sar_worthy", False)),
         confidence_score = float(result.get("confidence_score", 0.0)),
@@ -276,6 +278,17 @@ def ingest(req: IngestRequest):
         risk_score       = float(result.get("risk_score", 0.0)),
         errors           = result.get("error_log", []),
     )
+
+    # If Agent 1 failed entirely (S3 errors, no files downloaded), surface as 500
+    if not response.sar_worthy and response.errors:
+        logger.error(f"Call 1 failed for {req.case_id}: {response.errors}")
+        raise HTTPException(status_code=500, detail={
+            "message": "Ingestion failed — could not fetch input files",
+            "errors":  response.errors,
+        })
+
+    logger.info(f"Call 1 result: {response.model_dump_json(indent=2)}")
+    return response
 
 
 @app.post("/analyse", response_model=AnalyseResponse)
@@ -336,7 +349,7 @@ def analyse(req: AnalyseRequest):
         except (json.JSONDecodeError, TypeError):
             sar_sections = {"raw": sar_draft}
 
-    return AnalyseResponse(
+    response = AnalyseResponse(
         case_id              = req.case_id,
         compliance_passed    = bool(result.get("compliance_passed", False)),
         quality_score        = float(result.get("quality_score", 0.0)),
@@ -346,3 +359,6 @@ def analyse(req: AnalyseRequest):
         cognitive_event_flow = result.get("cognitive_event_flow", {}),
         errors               = result.get("error_log", []),
     )
+
+    logger.info(f"Call 2 result: {response.model_dump_json(indent=2)}")
+    return response

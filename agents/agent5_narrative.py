@@ -241,7 +241,7 @@ def rag_retrieval(case_context: dict[str, Any]) -> dict[str, Any]:
     # ── Layer A: Typology ─────────────────────────────────────────────────────
     # Build a rich query from the typology label + cognitive flow signals
     typology_query = _build_typology_query(typology, key_anomalies, analyst_hypothesis)
-    typology_chunks = retrieve_from_folder("typology", typology_query, top_k=5)
+    typology_chunks = retrieve_from_folder("typology", typology_query, top_k=2)
 
     logger.info(f"Agent 5 [{case_id}] — Layer A: {len(typology_chunks)} typology chunks")
     for i, chunk in enumerate(typology_chunks):
@@ -252,7 +252,7 @@ def rag_retrieval(case_context: dict[str, Any]) -> dict[str, Any]:
         f"SAR filing obligations analyst duties {typology} "
         f"suspicious activity reporting legal requirements India"
     )
-    standard_chunks = retrieve_from_folder("guideline how to", standard_query, top_k=4)
+    standard_chunks = retrieve_from_folder("guideline how to", standard_query, top_k=2)
 
     logger.info(f"Agent 5 [{case_id}] — Layer B1: {len(standard_chunks)} standard guideline chunks")
     for i, chunk in enumerate(standard_chunks):
@@ -263,18 +263,18 @@ def rag_retrieval(case_context: dict[str, Any]) -> dict[str, Any]:
 
     if case_context.get("risk_rating") in ("HIGH", "MEDIUM") or customer_type == "corporate":
         kyc_query = f"KYC due diligence {customer_type} customer risk {typology}"
-        casespec_chunks += retrieve_from_folder("guideline how to", kyc_query, top_k=3)
+        casespec_chunks += retrieve_from_folder("guideline how to", kyc_query, top_k=2)
 
     if pep_flag:
         pep_query = "politically exposed person PEP enhanced due diligence SAR obligations"
-        casespec_chunks += retrieve_from_folder("guideline how to", pep_query, top_k=3)
+        casespec_chunks += retrieve_from_folder("guideline how to", pep_query, top_k=2)
 
     if has_fatf or has_enrichment or nationality != "IN":
         intl_query = (
             f"international wire transfer correspondent banking FATF "
             f"cross-border suspicious transaction {typology}"
         )
-        casespec_chunks += retrieve_from_folder("guideline how to", intl_query, top_k=3)
+        casespec_chunks += retrieve_from_folder("guideline how to", intl_query, top_k=2)
 
     # Deduplicate while preserving order
     seen: set[str] = set()
@@ -293,7 +293,7 @@ def rag_retrieval(case_context: dict[str, Any]) -> dict[str, Any]:
     example_query = _build_example_query(
         typology, customer_type, pep_flag, has_enrichment, has_fatf
     )
-    sar_example_chunks = retrieve_from_folder("sar case examples", example_query, top_k=4)
+    sar_example_chunks = retrieve_from_folder("sar case examples", example_query, top_k=2)
 
     logger.info(f"Agent 5 [{case_id}] — Layer C: {len(sar_example_chunks)} SAR example chunks")
     for i, chunk in enumerate(sar_example_chunks):
@@ -305,7 +305,6 @@ def rag_retrieval(case_context: dict[str, Any]) -> dict[str, Any]:
         "casespec_guideline_chunks": casespec_chunks,
         "sar_example_chunks":        sar_example_chunks,
     }
-
 
 def _build_typology_query(
     typology: str,

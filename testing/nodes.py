@@ -113,8 +113,15 @@ def _parse_db_url(url: str) -> dict:
         resolved = Path(cert_path)
         if not resolved.is_absolute():
             project_root = Path(__file__).resolve().parent.parent
-            resolved = project_root / cert_path.lstrip("./")
-        cfg["sslrootcert"] = str(resolved)
+            # Strip leading ./ if present
+            clean = cert_path.lstrip("./").lstrip("\\")
+            resolved = project_root / clean
+        if resolved.exists():
+            cfg["sslrootcert"] = str(resolved)
+        else:
+            # Fall back to system trusted roots — avoids the missing cert error
+            cfg["sslmode"] = "verify-ca"
+            cfg["sslrootcert"] = "system"
     return cfg
 
 
@@ -134,6 +141,9 @@ def route_after_agent2(state: dict) -> str:
 
 def node_agent3(state: dict) -> dict:
     from agents.agent3_typology import run_agent3
+    # Clear existing triggered_rules before running so operator.add
+    # doesn't stack duplicates across revision loops
+    state = {**state, "triggered_rules": []}
     result = run_agent3(state)
     return {**state, **result}
 

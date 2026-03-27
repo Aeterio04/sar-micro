@@ -637,6 +637,18 @@ def run_agent3(state: dict) -> dict:
     triggered_rules       = result.get('triggered_rules', [])
     quantified_indicators = result.get('quantified_indicators', {})
 
+    # Deduplicate triggered_rules — same rule on same transaction is a duplicate.
+    # operator.add in state accumulates across revision loops so we deduplicate
+    # here before returning to prevent the list doubling on each revision.
+    seen: set[tuple] = set()
+    deduped_rules: list[dict] = []
+    for rule in triggered_rules:
+        key = (rule.get('rule_id', ''), rule.get('description', ''))
+        if key not in seen:
+            seen.add(key)
+            deduped_rules.append(rule)
+    triggered_rules = deduped_rules
+
     # ── Step 2: LLM cognitive event flow ─────────────────────────
     cognitive_event_flow = _build_cognitive_event_flow(
         case_id=case_id,

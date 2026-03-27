@@ -155,8 +155,8 @@ log = logging.getLogger("Agent6")
 LLM_MODEL  = "llama-3.3-70b-versatile"
 MAX_TOKENS = 1500
 
-PASS_THRESHOLD     = 0.80   # quality_score >= 0.80 -> compliance_passed = True
-MAX_REVISIONS      = 3      # After 3 loops, pass to Agent 7 regardless
+PASS_THRESHOLD     = 0.60   # quality_score >= 0.60 -> compliance_passed = True
+MAX_REVISIONS      = 1      # Agent 6 can send the draft back to Agent 5 once only
 STAGE1_BLOCK_SCORE = 0.40   # Stage 1 score below this -> skip LLM (too broken to fix)
 
 # Rubric weights (must sum to 1.0)
@@ -400,13 +400,9 @@ def _stage1_structural_check(
     required  = TYPOLOGY_REQUIRED_ELEMENTS.get(canonical, [])
     if not required:
         dim3_score = 0.90  # 'clean' or unknown typology - not penalised
-        typ_hit    = len(required)
-        typ_total  = 1
     else:
         hits = [kw for kw in required if kw.lower() in draft_lower]
         dim3_score = len(hits) / len(required)
-        typ_hit    = len(hits)
-        typ_total  = len(required)
         if dim3_score < 1.0:
             missing_kws = [kw for kw in required if kw not in hits]
             issues.append(
@@ -502,7 +498,7 @@ def _stage1_structural_check(
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _build_judge_prompt(
-    sar_draft:             str,
+    narrative_text:        str,
     typology:              str,
     structured_case:       dict,
     quantified_indicators: dict,
@@ -510,6 +506,7 @@ def _build_judge_prompt(
     enrichment_data:       dict,
     stage1_result:         dict,
     sar_context_tree:      dict = None,
+    sar_sections:          dict = None,
 ) -> tuple[str, str]:
     """
     Builds the system + user prompt for the LLM judge.
@@ -657,8 +654,9 @@ Approved historical narrative template for '{canonical}':
 ────── STAGE 1 STRUCTURAL ISSUES (already detected) ──────
 {stage1_issues_str}
 
-────── SAR DRAFT TO EVALUATE ──────
-{sar_draft}
+────── SAR NARRATIVE PROSE TO EVALUATE ──────
+(This is the extracted prose from the SAR — evaluate this, not JSON structure)
+{narrative_text}
 
 ────── INSTRUCTIONS ──────
 Score each dimension 0.0-1.0. Be specific and actionable in issues and revision_instructions.
@@ -861,6 +859,40 @@ class Agent6ComplianceJudge:
         enrichment_data       = state.get("enrichment_data", {})
         sar_context_tree      = state.get("sar_context_tree", {})
 
+        # ── Extract prose narrative from sar_draft ────────────────────────
+        # sar_draft is a JSON string of sar_sections. Stage 1 and the LLM
+        # judge must evaluate the actual prose, not the JSON wrapper.
+        # We extract section2_narrative (the main prose) for structural checks,
+        # and build a flat text version of all prose fields for keyword scanning.
+        sar_sections: dict = {}
+        narrative_text: str = sar_draft  # fallback: use raw if not parseable
+
+        if sar_draft and sar_draft.strip().startswith("{"):
+            try:
+                sar_sections = json.loads(sar_draft)
+                # Primary prose field
+                prose_parts = []
+                s2 = sar_sections.get("section2_grounds_for_suspicion", {})
+                if isinstance(s2, dict):
+                    prose_parts.append(s2.get("why_suspicious", ""))
+                    prose_parts.append(s2.get("absence_of_legitimate_explanation", ""))
+                    prose_parts.append(s2.get("overview", ""))
+                # New schema: section2_narrative is a flat string
+                if "section2_narrative" in sar_sections:
+                    prose_parts.append(sar_sections["section2_narrative"])
+                # Also include section4 regulatory basis if it's a string
+                s4 = sar_sections.get("section4_regulatory_basis", "")
+                if isinstance(s4, str):
+                    prose_parts.append(s4)
+                narrative_text = "\n\n".join(p for p in prose_parts if p)
+                if not narrative_text:
+                    # Last resort: stringify the whole sections dict
+                    narrative_text = sar_draft
+                log.info(f"[Agent6] Extracted narrative prose: {len(narrative_text.split())} words")
+            except (json.JSONDecodeError, TypeError):
+                log.warning("[Agent6] sar_draft is not valid JSON — evaluating raw text")
+                narrative_text = sar_draft
+
         log.info("=" * 60)
         log.info(f"[Agent6] Evaluating case: {case_id}")
         log.info(f"[Agent6] Typology: {typology}  |  Revision: {revision_count}")
@@ -885,9 +917,9 @@ class Agent6ComplianceJudge:
                 },
             }
 
-        # ── STAGE 1: Rule-based structural check ─────────────────────────
+        # ── STAGE 1: Rule-based structural check (on prose, not JSON) ────
         log.info("[Agent6] Stage 1: Rule-based structural check")
-        s1 = _stage1_structural_check(sar_draft, typology, quantified_indicators)
+        s1 = _stage1_structural_check(narrative_text, typology, quantified_indicators)
         log.info(f"[Agent6] Stage 1 score: {s1['stage1_score']:.4f}  |  Issues: {len(s1['issues'])}")
 
         # Decide whether to invoke LLM judge
@@ -911,8 +943,8 @@ class Agent6ComplianceJudge:
             # ── STAGE 2: LLM-as-Judge ─────────────────────────────────────
             log.info("[Agent6] Stage 2: LLM-as-Judge invocation")
             sys_prompt, usr_prompt = _build_judge_prompt(
-                sar_draft, typology, structured_case, quantified_indicators,
-                triggered_rules, enrichment_data, s1, sar_context_tree
+                narrative_text, typology, structured_case, quantified_indicators,
+                triggered_rules, enrichment_data, s1, sar_context_tree, sar_sections
             )
             s2 = _call_llm_judge(sys_prompt, usr_prompt)
 

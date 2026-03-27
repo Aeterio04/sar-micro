@@ -21,7 +21,7 @@ def _connect():
     return psycopg2.connect(VECTOR_DB_URL or os.environ["VECTOR_DB_URL"])
 
 
-def retrieve(query: str, top_k: int = 3) -> list[str]:
+def retrieve(query: str, top_k: int = 2) -> list[str]:
     """Semantic search across the entire sar_documents table."""
     query_vec = embed(query)
     conn = _connect()
@@ -37,7 +37,7 @@ def retrieve(query: str, top_k: int = 3) -> list[str]:
     return results
 
 
-def retrieve_from_folder(folder: str, query: str, top_k: int = 3) -> list[str]:
+def retrieve_from_folder(folder: str, query: str, top_k: int = 2) -> list[str]:
     """
     Semantic search scoped to a specific subfolder.
     Normalises backslashes to forward slashes so Windows-indexed paths
@@ -60,7 +60,7 @@ def retrieve_from_folder(folder: str, query: str, top_k: int = 3) -> list[str]:
     return results
 
 
-def retrieve_with_scores(query: str, top_k: int = 3) -> list[dict]:
+def retrieve_with_scores(query: str, top_k: int = 2) -> list[dict]:
     """Full-table search that also returns cosine distance scores (for debugging)."""
     query_vec = embed(query)
     conn = _connect()
