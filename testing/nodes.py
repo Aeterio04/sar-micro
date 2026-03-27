@@ -59,7 +59,8 @@ def route_after_agent1(state: dict) -> str:
 def node_masking(state: dict) -> dict:
     """
     Mask PII in structured_case before any LLM agent sees it.
-    Skips gracefully if DB is unavailable in dev.
+    Replaces counterparty_name and counterparty_account with opaque tokens.
+    Token map stored in pii_mask_map table in RDS.
     """
     from agents.masking_agent.masking_agent import mask_structured_case, get_connection, ensure_table
     from config import VECTOR_DB_URL
@@ -90,9 +91,12 @@ def node_masking(state: dict) -> dict:
 def _parse_db_url(url: str) -> dict:
     """
     Parse a postgres:// connection string into a psycopg2 config dict.
-    e.g. postgresql://user:pass@host:5432/dbname?sslmode=verify-full&sslrootcert=./cert.pem
+    Resolves sslrootcert to an absolute path so it works regardless of
+    the working directory the process was launched from.
     """
     from urllib.parse import urlparse, parse_qs
+    from pathlib import Path
+
     p      = urlparse(url)
     params = parse_qs(p.query)
     cfg = {
@@ -104,7 +108,13 @@ def _parse_db_url(url: str) -> dict:
         "sslmode":  params.get("sslmode", ["require"])[0],
     }
     if "sslrootcert" in params:
-        cfg["sslrootcert"] = params["sslrootcert"][0]
+        cert_path = params["sslrootcert"][0]
+        # Resolve relative paths against the project root (parent of testing/)
+        resolved = Path(cert_path)
+        if not resolved.is_absolute():
+            project_root = Path(__file__).resolve().parent.parent
+            resolved = project_root / cert_path.lstrip("./")
+        cfg["sslrootcert"] = str(resolved)
     return cfg
 
 

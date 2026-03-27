@@ -244,9 +244,10 @@ def rag_retrieval(case_context: dict[str, Any]) -> dict[str, Any]:
     typology_chunks = retrieve_from_folder("typology", typology_query, top_k=5)
 
     logger.info(f"Agent 5 [{case_id}] — Layer A: {len(typology_chunks)} typology chunks")
+    for i, chunk in enumerate(typology_chunks):
+        logger.info(f"  [A-{i+1}] {chunk[:200]}")
 
     # ── Layer B1: Standard guidelines ─────────────────────────────────────────
-    # Always fetch PMLA + narrative guide — these are non-negotiable for any SAR
     standard_query = (
         f"SAR filing obligations analyst duties {typology} "
         f"suspicious activity reporting legal requirements India"
@@ -254,6 +255,8 @@ def rag_retrieval(case_context: dict[str, Any]) -> dict[str, Any]:
     standard_chunks = retrieve_from_folder("guideline how to", standard_query, top_k=4)
 
     logger.info(f"Agent 5 [{case_id}] — Layer B1: {len(standard_chunks)} standard guideline chunks")
+    for i, chunk in enumerate(standard_chunks):
+        logger.info(f"  [B1-{i+1}] {chunk[:200]}")
 
     # ── Layer B2: Case-specific guidelines ────────────────────────────────────
     casespec_chunks: list[str] = []
@@ -283,6 +286,8 @@ def rag_retrieval(case_context: dict[str, Any]) -> dict[str, Any]:
     casespec_chunks = deduped
 
     logger.info(f"Agent 5 [{case_id}] — Layer B2: {len(casespec_chunks)} case-specific guideline chunks")
+    for i, chunk in enumerate(casespec_chunks):
+        logger.info(f"  [B2-{i+1}] {chunk[:200]}")
 
     # ── Layer C: SAR examples ─────────────────────────────────────────────────
     example_query = _build_example_query(
@@ -291,6 +296,8 @@ def rag_retrieval(case_context: dict[str, Any]) -> dict[str, Any]:
     sar_example_chunks = retrieve_from_folder("sar case examples", example_query, top_k=4)
 
     logger.info(f"Agent 5 [{case_id}] — Layer C: {len(sar_example_chunks)} SAR example chunks")
+    for i, chunk in enumerate(sar_example_chunks):
+        logger.info(f"  [C-{i+1}] {chunk[:200]}")
 
     return {
         "typology_chunks":          typology_chunks,

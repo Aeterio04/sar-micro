@@ -67,6 +67,83 @@ def _node_with_delay(fn, delay: float = 1.5):
     return wrapper
 
 
+def _print_state_snapshot(label: str, state: dict):
+    """Print a concise snapshot of the state after a node completes."""
+    print(f"\n{'─'*60}")
+    print(f"  STATE AFTER: {label}")
+    print(f"{'─'*60}")
+    # Always show these
+    print(f"  case_id          : {state.get('case_id')}")
+    print(f"  sar_worthy       : {state.get('sar_worthy')}")
+    print(f"  typology         : {state.get('typology')}")
+    print(f"  confidence_score : {state.get('confidence_score')}")
+    print(f"  risk_score       : {state.get('risk_score')}")
+    print(f"  requires_enrich  : {state.get('requires_enrichment')}")
+    print(f"  revision_count   : {state.get('revision_count')}")
+    print(f"  compliance_passed: {state.get('compliance_passed')}")
+    print(f"  quality_score    : {state.get('quality_score')}")
+
+    # Agent-specific fields
+    plan = state.get("plan", {})
+    if plan:
+        print(f"  plan.priority    : {plan.get('priority')}")
+        print(f"  plan.modules     : {plan.get('active_modules')}")
+
+    rules = state.get("triggered_rules", [])
+    if rules:
+        print(f"  triggered_rules  : {len(rules)} rules fired")
+        for r in rules[:3]:
+            print(f"    [{r.get('rule_id')}] {r.get('severity')} — {r.get('description','')[:60]}")
+        if len(rules) > 3:
+            print(f"    ... +{len(rules)-3} more")
+
+    qi = state.get("quantified_indicators", {})
+    if qi:
+        print(f"  quantified_indicators:")
+        for k in ["transaction_count", "total_amount", "case_cv", "avg_velocity_score",
+                  "flagged_txn_count", "has_fatf_exposure"]:
+            if k in qi:
+                print(f"    {k}: {qi[k]}")
+
+    cef = state.get("cognitive_event_flow", {})
+    if cef.get("fund_flow_summary"):
+        print(f"  cognitive_flow.fund_flow: {cef['fund_flow_summary'][:100]}")
+
+    enrichment = state.get("enrichment_data", {})
+    if enrichment:
+        print(f"  enrichment_data  : {list(enrichment.keys())}")
+
+    draft = state.get("sar_draft", "")
+    if draft:
+        print(f"  sar_draft        : {len(draft)} chars")
+
+    traces = state.get("reasoning_traces", [])
+    if traces:
+        a5 = [t for t in traces if "trace_id" in t]
+        a6 = [t for t in traces if "agent" in t]
+        print(f"  reasoning_traces : {len(a5)} agent5 + {len(a6)} agent6 entries")
+
+    issues = state.get("compliance_issues", [])
+    if issues:
+        print(f"  compliance_issues: {len(issues)}")
+        for i in issues[:2]:
+            print(f"    {i[:80]}")
+
+    errors = state.get("error_log", [])
+    if errors:
+        print(f"  error_log        : {len(errors)} entries")
+
+
+def _node_with_delay_and_snapshot(fn, label: str, delay: float = 1.5):
+    """Wrap a node with delay + state snapshot after execution."""
+    def wrapper(state):
+        result = fn(state)
+        _print_state_snapshot(label, result)
+        time.sleep(delay)
+        return result
+    return wrapper
+
+
 def build_graph() -> StateGraph:
     graph = StateGraph(SARAgentState)
 
@@ -146,67 +223,26 @@ def run_pipeline(initial_state: dict) -> dict:
 
 
 if __name__ == "__main__":
+    import json as _json
     from testing.sample_state import SAMPLE_STATE
     result = run_pipeline(SAMPLE_STATE)
 
-    print("\n" + "=" * 60)
-    print("PIPELINE RESULT")
-    print("=" * 60)
-    print(f"  SAR Worthy        : {result.get('sar_worthy')}")
-    print(f"  Typology          : {result.get('typology')}")
-    print(f"  Confidence        : {result.get('confidence_score')}")
-    print(f"  Risk Score        : {result.get('risk_score')}")
-    print(f"  Compliance Passed : {result.get('compliance_passed')}")
-    print(f"  Quality Score     : {result.get('quality_score', 0.0):.4f}")
-    print(f"  Revision Count    : {result.get('revision_count', 0)}")
-    print(f"  Rules Triggered   : {len(result.get('triggered_rules', []))}")
-    print(f"  Trace Entries     : {len(result.get('reasoning_traces', []))}")
-    print(f"  Errors            : {len(result.get('error_log', []))}")
+    SEP = "=" * 70
 
-    if result.get("sar_draft"):
-        print("\n  SAR DRAFT:")
-        print("  " + result["sar_draft"].replace("\n", "\n  "))
-
-    traces = result.get("reasoning_traces", [])
-    # Agent 6 appends its own trace entry — filter to only Agent 5 trace dicts
-    # (those have trace_id keys, Agent 6 entries have 'agent' key)
-    a5_traces = [t for t in traces if "trace_id" in t]
-    print(f"\n  REASONING TRACES ({len(a5_traces)} entries):")
-    if a5_traces:
-        for t in a5_traces:
-            print(f"    [{t.get('trace_id')}] {t.get('narrative_claim','')[:80]}")
-            print(f"           rule={t.get('rule_id')} | ref={t.get('regulatory_ref','N/A')[:50]}")
-            print(f"           data={t.get('source_data_field','')[:80]}")
-            print(f"           severity={t.get('severity')} | confidence={t.get('confidence')}")
+    print(f"\n{SEP}")
+    print("RAW LLM OUTPUT (sar_draft)")
+    print(SEP)
+    sar_draft = result.get("sar_draft", "")
+    if sar_draft:
+        try:
+            print(_json.dumps(_json.loads(sar_draft), indent=2, ensure_ascii=False))
+        except Exception:
+            print(sar_draft)
     else:
-        print("    (none — LLM did not return traces or parse failed)")
+        print("(empty)")
 
+    print(f"\n{SEP}")
+    print("COGNITIVE EVENT FLOW")
+    print(SEP)
     cef = result.get("cognitive_event_flow", {})
-    if cef:
-        print("\n  COGNITIVE EVENT FLOW:")
-        print(f"    Fund Flow Summary : {cef.get('fund_flow_summary', '')}")
-        print(f"    Analyst Hypothesis: {cef.get('analyst_hypothesis', '')}")
-        risk = cef.get("risk_summary", {})
-        if risk:
-            print(f"    Primary Concern   : {risk.get('primary_concern', '')}")
-            print(f"    Confidence        : {risk.get('confidence', '')}")
-            evidence = risk.get("supporting_evidence", [])
-            if evidence:
-                print("    Supporting Evidence:")
-                for e in evidence:
-                    print(f"      - {e}")
-        events = cef.get("event_sequence", [])
-        if events:
-            print(f"    Event Sequence ({len(events)} steps):")
-            for ev in events:
-                print(f"      [{ev.get('date', '?')}] {ev.get('description', '')} — {ev.get('significance', '')}")
-        anomalies = cef.get("key_anomalies", [])
-        if anomalies:
-            print("    Key Anomalies:")
-            for a in anomalies:
-                print(f"      - {a}")
-
-    if result.get("error_log"):
-        print("\n  ERRORS:")
-        for err in result["error_log"]:
-            print(f"    {err}")
+    print(_json.dumps(cef, indent=2, default=str, ensure_ascii=False) if cef else "(empty)")

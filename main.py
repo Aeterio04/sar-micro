@@ -43,8 +43,8 @@ _state_store: dict[str, dict] = {}
 
 class IngestRequest(BaseModel):
     case_id:   str = Field(..., description="Unique case identifier e.g. CASE-2026-007")
-    s3_bucket: str = Field(..., description="S3 bucket containing the 4 input files")
-    s3_prefix: str = Field(..., description="S3 key prefix (folder) inside the bucket")
+    s3_bucket: str = Field(..., description="Main S3 bucket name")
+    # s3_prefix is derived from case_id — the sub-folder inside the bucket is the case_id itself
 
 class IngestResponse(BaseModel):
     case_id:          str
@@ -231,11 +231,11 @@ def ingest(req: IngestRequest):
 
     logger.info(f"Call 1 — ingestion for case {req.case_id}")
 
-    # Build initial state for Call 1
+    # Build initial state — s3_prefix is the case_id (sub-folder inside the bucket)
     initial_state: dict = {
         "case_id":         req.case_id,
         "s3_bucket":       req.s3_bucket,
-        "s3_prefix":       req.s3_prefix,
+        "s3_prefix":       req.case_id,   # sub-folder name = case_id
         "transactions_csv": "",
         # Downstream fields initialised to zero-values
         "sar_worthy":            None,

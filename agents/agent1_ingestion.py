@@ -218,7 +218,16 @@ def _fetch_from_s3(
         return "", "", [msg]
 
     tmp_dir = tempfile.mkdtemp(prefix=f"sar_{case_id}_")
-    s3 = boto3.client("s3")
+
+    # Use credentials from config if set, otherwise boto3 falls back to
+    # environment variables / IAM role automatically
+    from config import AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION
+    session = boto3.Session(
+        aws_access_key_id     = AWS_ACCESS_KEY_ID,
+        aws_secret_access_key = AWS_SECRET_ACCESS_KEY,
+        region_name           = AWS_REGION,
+    )
+    s3 = session.client("s3")
     prefix = prefix.rstrip("/")
 
     for filename in _S3_INPUT_FILES:
