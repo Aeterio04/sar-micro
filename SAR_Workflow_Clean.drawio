@@ -1,0 +1,101 @@
+<?xml version="1.0" ?>
+<mxfile host="app.diagrams.net">
+  <diagram id="sar" name="SAR Pipeline">
+    <mxGraphModel dx="1434" dy="790" grid="1" page="0" background="none" defaultFontFamily="Helvetica">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="SAR Generator - 7-Agent Pipeline" vertex="1" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=center;fontSize=28;fontStyle=1;">
+          <mxGeometry x="400" y="30" width="800" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="input" value="Input Files\n(S3/Local)" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="100" y="140" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="agent1" value="Agent 1\nIngestion\nML" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="350" y="140" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="dec1" value="SAR\nWorthy?" vertex="1" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="600" y="145" width="120" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="end" value="END\n(No Cost)" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="560" y="280" width="180" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="mask" value="Masking\nPII" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="850" y="140" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="agent2" value="Agent 2\nPlanner" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="850" y="300" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="dec2" value="Enrich?" vertex="1" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="890" y="460" width="120" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="agent4" value="Agent 4\nEnrichment" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="600" y="460" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="agent3" value="Agent 3\nTypology" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="600" y="620" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="agent5" value="Agent 5\nNarrative" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="850" y="620" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="agent6" value="Agent 6\nJudge" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="850" y="780" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="dec3" value="Pass?" vertex="1" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="890" y="940" width="120" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="unmask" value="Unmask\nPII" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="1100" y="930" width="200" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="agent7" value="Agent 7\nHuman" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;fontSize=14;fontStyle=1;">
+          <mxGeometry x="1100" y="1040" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="a1" value="" edge="1" parent="1" source="input" target="agent1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a2" value="" edge="1" parent="1" source="agent1" target="dec1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a3" value="NO" edge="1" parent="1" source="dec1" target="end" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a4" value="YES" edge="1" parent="1" source="dec1" target="mask" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a5" value="" edge="1" parent="1" source="mask" target="agent2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a6" value="" edge="1" parent="1" source="agent2" target="dec2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a7" value="YES" edge="1" parent="1" source="dec2" target="agent4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a8" value="" edge="1" parent="1" source="agent4" target="agent3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a9" value="NO" edge="1" parent="1" source="dec2" target="agent3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a10" value="" edge="1" parent="1" source="agent3" target="agent5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a11" value="" edge="1" parent="1" source="agent5" target="agent6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a12" value="" edge="1" parent="1" source="agent6" target="dec3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a13" value="REV" edge="1" parent="1" source="dec3" target="agent5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a14" value="PASS" edge="1" parent="1" source="dec3" target="unmask" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="a15" value="" edge="1" parent="1" source="unmask" target="agent7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeWidth=2;fontSize=12;">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,10 +1,73 @@
+# Environment variables
+.env
+*.env
+!example.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Machine Learning Models
+*.pkl
+*.h5
+*.joblib
+*.model
+!finalmodel.pkl
+
+# Data files (keep sample inputs)
+*.csv
+!ml/hack-o-hire/sample-inputs*/**/*.csv
+*.json
+!ml/hack-o-hire/sample-inputs*/**/*.json
+!package*.json
+!**/metrics*.json
+!**/optuna_best_params.json
+!**/selected_features.json
+
+# Logs
+*.log
+*.jsonl
+agent4/mcp_audit_log.jsonl
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE
+.vscode/
+.idea/
+*.iws
+*.iml
+*.ipr
+
+# Java/Maven
 HELP.md
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
-
-### STS ###
 .apt_generated
 .classpath
 .factorypath
@@ -13,13 +76,7 @@ target/
 .springBeans
 .sts4-cache
 
-### IntelliJ IDEA ###
-.idea
-*.iws
-*.iml
-*.ipr
-
-### NetBeans ###
+# NetBeans
 /nbproject/private/
 /nbbuild/
 /dist/
@@ -29,5 +86,18 @@ build/
 !**/src/main/**/build/
 !**/src/test/**/build/
 
-### VS Code ###
-.vscode/
+# OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Certificates
+*.pem
+!global-bundle.pem
+
+# Temporary files
+tmp/
+temp/
+*.tmp
