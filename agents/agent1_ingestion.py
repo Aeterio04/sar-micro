@@ -190,28 +190,17 @@ def route_after_ingestion(state: SARAgentState) -> str:
 # S3 fetch helper                                                     #
 # ------------------------------------------------------------------ #
 
-# Expected filenames inside the S3 prefix — each file lives in its own subfolder
-_S3_INPUT_FILES = [
-    ("account_transaction/account_transactions.csv",  "account_transactions.csv"),
-    ("transaction_alert/transaction_alerts.csv",      "transaction_alerts.csv"),
-    ("customer_kyc/customer_kyc.json",                "customer_kyc.json"),
-    ("case_export/case_management.json",              "case_management.json"),
-]
-
 def _fetch_from_s3(
     bucket: str, prefix: str, case_id: str
 ) -> tuple[str, str, list[str]]:
     """
     Download all 4 input files from S3 into a temp directory.
-
-    Returns:
-        (input_dir, tmp_dir_path, errors)
-        input_dir is '' on failure so caller can detect and bail out.
+    Discovers files by filename — subfolder names don't matter.
+    The backend can organise files however they want inside the prefix.
     """
     errors: list[str] = []
     try:
         import boto3
-        from botocore.exceptions import BotoCoreError, ClientError
     except ImportError:
         msg = f"[{_ts()}] Agent1 [{case_id}]: boto3 not installed — cannot fetch from S3."
         logger.error(msg)
@@ -219,8 +208,6 @@ def _fetch_from_s3(
 
     tmp_dir = tempfile.mkdtemp(prefix=f"sar_{case_id}_")
 
-    # Use credentials from config if set, otherwise boto3 falls back to
-    # environment variables / IAM role automatically
     from config import AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION
     session = boto3.Session(
         aws_access_key_id     = AWS_ACCESS_KEY_ID,
@@ -230,9 +217,44 @@ def _fetch_from_s3(
     s3 = session.client("s3")
     prefix = prefix.rstrip("/")
 
-    for s3_subpath, local_filename in _S3_INPUT_FILES:
-        key = f"{prefix}/{s3_subpath}"
-        local_path = os.path.join(tmp_dir, local_filename)
+    # Target filenames — matched by filename regardless of subfolder
+    _TARGET_FILENAMES = {
+        "account_transactions.csv",
+        "transaction_alerts.csv",
+        "customer_kyc.json",
+        "case_management.json",
+    }
+
+    # List all objects under the prefix
+    try:
+        paginator = s3.get_paginator("list_objects_v2")
+        all_keys: list[str] = []
+        for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+            for obj in page.get("Contents", []):
+                all_keys.append(obj["Key"])
+    except Exception as e:
+        msg = f"[{_ts()}] Agent1 [{case_id}]: Failed to list s3://{bucket}/{prefix} — {e}"
+        logger.error(msg)
+        return "", tmp_dir, [msg]
+
+    if not all_keys:
+        msg = f"[{_ts()}] Agent1 [{case_id}]: No objects found at s3://{bucket}/{prefix}"
+        logger.error(msg)
+        return "", tmp_dir, [msg]
+
+    logger.info(f"Agent 1 [{case_id}] — found {len(all_keys)} objects under prefix")
+
+    # Map filename → S3 key (last match wins if duplicates)
+    filename_to_key: dict[str, str] = {}
+    for key in all_keys:
+        fname = key.split("/")[-1]
+        if fname in _TARGET_FILENAMES:
+            filename_to_key[fname] = key
+            logger.info(f"Agent 1 [{case_id}] — matched {fname} → {key}")
+
+    # Download each matched file
+    for fname, key in filename_to_key.items():
+        local_path = os.path.join(tmp_dir, fname)
         try:
             s3.download_file(bucket, key, local_path)
             logger.info(f"Agent 1 [{case_id}] — downloaded s3://{bucket}/{key}")
@@ -241,8 +263,14 @@ def _fetch_from_s3(
             logger.error(msg)
             errors.append(msg)
 
-    # If none of the files downloaded, bail out
-    downloaded = [fn for _, fn in _S3_INPUT_FILES if os.path.exists(os.path.join(tmp_dir, fn))]
+    # Warn about any missing target files
+    for fname in _TARGET_FILENAMES:
+        if fname not in filename_to_key:
+            msg = f"[{_ts()}] Agent1 [{case_id}]: File not found in S3 prefix: {fname}"
+            logger.warning(msg)
+            errors.append(msg)
+
+    downloaded = [f for f in _TARGET_FILENAMES if os.path.exists(os.path.join(tmp_dir, f))]
     if not downloaded:
         logger.error(f"Agent 1 [{case_id}]: No files downloaded from S3 — all 4 failed")
         return "", tmp_dir, errors

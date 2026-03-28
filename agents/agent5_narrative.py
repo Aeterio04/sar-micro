@@ -144,6 +144,9 @@ def fetch_case_context(state: SARAgentState) -> dict[str, Any]:
         # ── revision loop context (from Agent 6) ──────────────────────────────
         "revision_count":    state.get("revision_count", 0),
         "compliance_issues": state.get("compliance_issues", []),
+
+        # ── analyst instructions (optional, from /analyse API call) ───────────
+        "analyst_prompt":    state.get("analyst_prompt", ""),
     }
 
     logger.info(
@@ -541,6 +544,18 @@ def _build_context_tree(
             ),
         }
 
+    # ── Section 11: Analyst instructions (optional, from API call) ───────────
+    analyst_prompt = case_context.get("analyst_prompt", "")
+    if analyst_prompt:
+        tree["analyst_instructions"] = {
+            "prompt": analyst_prompt,
+            "instruction": (
+                "The analyst has provided specific guidance for this SAR. "
+                "Incorporate these instructions into the narrative where relevant. "
+                "Do not contradict the factual evidence — analyst guidance supplements, not overrides."
+            ),
+        }
+
     return tree
 
 
@@ -570,10 +585,22 @@ def _parse_llm_response(
     try:
         parsed = json.loads(text)
     except json.JSONDecodeError as e:
-        msg = f"[{_ts()}] Agent5 [{case_id}]: LLM returned non-JSON — {e}. Storing raw output."
-        logger.error(msg)
-        errors.append(msg)
-        return raw, [], errors
+        # One more attempt — try extracting the first { ... } block
+        import re as _re
+        match = _re.search(r'\{.*\}', text, _re.DOTALL)
+        if match:
+            try:
+                parsed = json.loads(match.group())
+            except json.JSONDecodeError:
+                parsed = None
+        else:
+            parsed = None
+
+        if parsed is None:
+            msg = f"[{_ts()}] Agent5 [{case_id}]: LLM returned non-JSON — {e}. Storing raw output."
+            logger.error(msg)
+            errors.append(msg)
+            return raw, [], errors
 
     # Support both new schema (sar_sections) and old flat schema (sar_narrative)
     if "sar_sections" in parsed:

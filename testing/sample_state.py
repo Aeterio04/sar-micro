@@ -1,9 +1,14 @@
 """
 testing/sample_state.py — Sample Initial State for Pipeline Testing
 ====================================================================
-TBML case: Indo Global Impex Pvt Ltd (CASE-2024-0104)
-Round-number international wires to Nigeria (FATF grey-list), no trade docs.
+Uses sample-inputs folder for Agent 1 ML pipeline (NOT pre-populated).
+Agent 1 will classify the case based on raw input files.
 """
+
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parent.parent
+_SAMPLE_INPUTS = _ROOT / "ml" / "hack-o-hire" / "sample-inputs"
 
 SAMPLE_STATE = {
 
@@ -11,13 +16,13 @@ SAMPLE_STATE = {
     "case_id":         "CASE-2024-0104",
     "s3_bucket":       "",
     "s3_prefix":       "",
-    "transactions_csv": "",
+    "transactions_csv": str(_SAMPLE_INPUTS / "account_transactions.csv"),  # Point to actual sample inputs
 
-    # ── Call 1 outputs (pre-populated) ────────────────────────────────────────
-    "sar_worthy":       True,
-    "confidence_score": 0.89,
-    "typology":         "TBML",
-    "risk_score":       0.83,
+    # ── Call 1 outputs (NOT pre-populated - let Agent 1 classify) ────────────────────────────────────────
+    "sar_worthy":       None,
+    "confidence_score": 0.0,
+    "typology":         "",
+    "risk_score":       0.0,
 
     # ── Call 2 input — structured_case ────────────────────────────────────────
     "structured_case": {

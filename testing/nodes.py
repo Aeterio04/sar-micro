@@ -23,11 +23,12 @@ logger = logging.getLogger("nodes")
 
 def node_agent1(state: dict) -> dict:
     """
-    If sar_worthy is already set in state (pre-populated for testing),
-    skip the ML pipeline and pass through directly.
+    If sar_worthy is already set (pre-populated from Call 1 or /test/seed),
+    skip Agent 1 entirely — results are already in state.
+    Only runs the full ML pipeline when sar_worthy is None/missing.
     """
     if state.get("sar_worthy") is not None and state.get("typology"):
-        # Call 1 results already populated — skip ingestion (test mode)
+        logger.info(f"Agent 1 [{state.get('case_id','?')}]: pre-classified state detected — skipping ML pipeline")
         return {
             **state,
             "structured_case":       state.get("structured_case", {}),
@@ -38,6 +39,8 @@ def node_agent1(state: dict) -> dict:
             "cognitive_event_flow":  state.get("cognitive_event_flow", {}),
             "enrichment_data":       state.get("enrichment_data", {}),
             "sar_draft":             state.get("sar_draft", ""),
+            "sar_context_tree":      state.get("sar_context_tree", {}),
+            "analyst_prompt":        state.get("analyst_prompt", ""),
             "reasoning_traces":      state.get("reasoning_traces", []),
             "compliance_passed":     state.get("compliance_passed", False),
             "compliance_issues":     state.get("compliance_issues", []),
@@ -113,15 +116,8 @@ def _parse_db_url(url: str) -> dict:
         resolved = Path(cert_path)
         if not resolved.is_absolute():
             project_root = Path(__file__).resolve().parent.parent
-            # Strip leading ./ if present
-            clean = cert_path.lstrip("./").lstrip("\\")
-            resolved = project_root / clean
-        if resolved.exists():
-            cfg["sslrootcert"] = str(resolved)
-        else:
-            # Fall back to system trusted roots — avoids the missing cert error
-            cfg["sslmode"] = "verify-ca"
-            cfg["sslrootcert"] = "system"
+            resolved = project_root / cert_path.lstrip("./")
+        cfg["sslrootcert"] = str(resolved)
     return cfg
 
 
@@ -141,9 +137,6 @@ def route_after_agent2(state: dict) -> str:
 
 def node_agent3(state: dict) -> dict:
     from agents.agent3_typology import run_agent3
-    # Clear existing triggered_rules before running so operator.add
-    # doesn't stack duplicates across revision loops
-    state = {**state, "triggered_rules": []}
     result = run_agent3(state)
     return {**state, **result}
 

@@ -191,6 +191,11 @@ class SARAgentState(TypedDict):
     # AGENT 5 — narrative outputs                                         #
     # ------------------------------------------------------------------ #
 
+    analyst_prompt: str
+    """Optional guidance from the analyst sent via the /analyse API call.
+    Injected into the Agent 5 context tree as 'analyst_instructions' so the
+    LLM can incorporate specific focus areas or observations from the analyst."""
+
     sar_draft: str
     """SAR output from Agent 5. JSON string of sar_sections dict.
     Parse with json.loads(sar_draft) to get the structured sections:

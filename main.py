@@ -152,6 +152,7 @@ class StructuredCase(BaseModel):
 class AnalyseRequest(BaseModel):
     case_id:         str            = Field(..., description="Must match the case_id from Call 1")
     structured_case: StructuredCase
+    analyst_prompt:  str            = Field("", description="Optional analyst guidance to include in the SAR narrative context")
 
 class AnalyseResponse(BaseModel):
     case_id:           str
@@ -162,6 +163,10 @@ class AnalyseResponse(BaseModel):
     reasoning_traces:  list[dict]
     cognitive_event_flow: dict[str, Any]
     errors:            list[str]
+    token_usage:       dict[str, int] = Field(
+        default_factory=dict,
+        description="Total LLM token usage for this request: prompt_tokens, completion_tokens, total_tokens"
+    )
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -205,6 +210,7 @@ def test_seed(req: SeedRequest):
         "enrichment_data":       {},
         "sar_draft":             "",
         "sar_context_tree":      {},
+        "analyst_prompt":        "",
         "reasoning_traces":      [],
         "compliance_passed":     False,
         "compliance_issues":     [],
@@ -303,8 +309,27 @@ def analyse(req: AnalyseRequest):
     and compliance result.
     """
     from testing.pipeline import build_graph
+    from langchain_core.callbacks import BaseCallbackHandler
 
     logger.info(f"Call 2 — analysis for case {req.case_id}")
+
+    # ── Token usage tracker ───────────────────────────────────────────────────
+    class TokenTracker(BaseCallbackHandler):
+        def __init__(self):
+            self.prompt_tokens     = 0
+            self.completion_tokens = 0
+            self.total_tokens      = 0
+
+        def on_llm_end(self, response, **kwargs):
+            try:
+                usage = response.llm_output.get("token_usage", {})
+                self.prompt_tokens     += int(usage.get("prompt_tokens", 0))
+                self.completion_tokens += int(usage.get("completion_tokens", 0))
+                self.total_tokens      += int(usage.get("total_tokens", 0))
+            except Exception:
+                pass
+
+    tracker = TokenTracker()
 
     # Retrieve state from Call 1
     state = _state_store.get(req.case_id)
@@ -330,9 +355,14 @@ def analyse(req: AnalyseRequest):
     # Merge structured_case from backend into state — convert camelCase to snake_case
     state["structured_case"] = req.structured_case.to_state()
 
+    # Inject analyst prompt if provided
+    if req.analyst_prompt:
+        state["analyst_prompt"] = req.analyst_prompt.strip()
+        logger.info(f"Analyst prompt received ({len(req.analyst_prompt)} chars)")
+
     try:
         graph  = build_graph()
-        result = graph.invoke(state)
+        result = graph.invoke(state, config={"callbacks": [tracker]})
     except Exception as e:
         logger.error(f"Pipeline failed for {req.case_id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Pipeline error: {e}")
@@ -340,14 +370,35 @@ def analyse(req: AnalyseRequest):
     # Clean up state store after successful completion
     _state_store.pop(req.case_id, None)
 
-    # Parse sar_draft JSON string back to dict for the response
+    # Parse sar_draft back to dict for the response.
+    # sar_draft is one of:
+    #   a) JSON string of sar_sections dict (happy path)
+    #   b) raw LLM output string (parse failed in agent5)
+    #   c) cleaned text with no sar_sections key
     sar_sections: dict = {}
     sar_draft = result.get("sar_draft", "")
     if sar_draft:
         try:
-            sar_sections = json.loads(sar_draft)
+            parsed = json.loads(sar_draft)
+            # If the parsed result is a dict with sar_sections inside (shouldn't happen
+            # but defensive), unwrap it
+            if isinstance(parsed, dict) and "sar_sections" in parsed:
+                sar_sections = parsed["sar_sections"]
+            elif isinstance(parsed, dict):
+                sar_sections = parsed
+            else:
+                sar_sections = {"raw": sar_draft}
         except (json.JSONDecodeError, TypeError):
+            # Raw LLM output — store as-is so backend can see what came back
             sar_sections = {"raw": sar_draft}
+    
+    
+    token_usage = {
+        "prompt_tokens":     tracker.prompt_tokens,
+        "completion_tokens": tracker.completion_tokens,
+        "total_tokens":      tracker.total_tokens,
+    }
+    logger.info(f"Call 2 token usage: {token_usage}")
 
     response = AnalyseResponse(
         case_id              = req.case_id,
@@ -358,7 +409,8 @@ def analyse(req: AnalyseRequest):
         reasoning_traces     = result.get("reasoning_traces", []),
         cognitive_event_flow = result.get("cognitive_event_flow", {}),
         errors               = result.get("error_log", []),
+        token_usage          = token_usage,
     )
 
-    logger.info(f"Call 2 result: {response.model_dump_json(indent=2)}")
+    logger.info(f"Call 2 result: {response}")
     return response

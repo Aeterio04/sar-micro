@@ -246,3 +246,22 @@ if __name__ == "__main__":
     print(SEP)
     cef = result.get("cognitive_event_flow", {})
     print(_json.dumps(cef, indent=2, default=str, ensure_ascii=False) if cef else "(empty)")
+
+    print(f"\n{SEP}")
+    print("AGENT 3 — TRIGGERED RULES & QUANTIFIED INDICATORS")
+    print(SEP)
+    rules = result.get("triggered_rules", [])
+    if rules:
+        print(f"  Rules fired: {len(rules)}")
+        for r in rules:
+            print(f"  [{r.get('rule_id','?')}] {r.get('severity','?')} — {r.get('description','')}")
+    else:
+        print("  No rules triggered")
+
+    qi = result.get("quantified_indicators", {})
+    if qi:
+        print(f"\n  Quantified indicators:")
+        for k, v in qi.items():
+            print(f"    {k:<40} {v}")
+    else:
+        print("\n  No quantified indicators")

@@ -34,11 +34,11 @@ _SAMPLES  = _ROOT / "ml" / "hack-o-hire"
 # Each entry: (label, folder_name, expected_sar_worthy, expected_typology_hint)
 # expected_typology_hint is a substring — model output may vary
 TEST_CASES = [
-    ("Funnel Account",    "sample-inputs",              True,  ""),
-    ("Structuring",       "sample-inputs-structuring",  True,  ""),
-    ("Rapid Movement",    "sample-inputs-rapid-movement-2", True, ""),
-    ("TBML",              "sample-inputs-tbml-2",       True,  ""),
-    ("No SAR",            "sample-inputs-no-sar",       False, ""),
+    ("Funnel Account",    "sample-inputs",                    True,  ""),
+    ("Structuring",       "sample-inputs-structuring",        True,  ""),
+    ("Rapid Movement",    "sample-inputs-rapid-movement",     True,  ""),
+    ("TBML",              "sample-inputs-tbml-2",             True,  ""),
+    ("No SAR",            "sample-inputs-no-sar",             False, ""),
 ]
 
 
@@ -123,6 +123,39 @@ def run_tests():
         print(f"  Confidence Score : {confidence_score:.4f}")
         print(f"  Typology         : {typology}")
         print(f"  Risk Score       : {risk_score:.4f}")
+
+        # Print all 7 prediction probabilities for debugging
+        if "errors" not in result:
+            sys.path.insert(0, str(_ROOT / "ml" / "hack-o-hire"))
+            try:
+                import pandas as pd
+                final_csv = _ROOT / "ml" / "hack-o-hire" / "final_predictions.csv"
+                if final_csv.exists():
+                    df = pd.read_csv(final_csv)
+                    pred_cols = [c for c in df.columns if c.startswith("pred_prob_")]
+                    print(f"\n  All prediction probabilities:")
+                    for col in pred_cols:
+                        val = float(df[col].iloc[0])
+                        bar = "█" * int(val * 20)
+                        label = col.replace("pred_prob_", "")
+                        print(f"    {label:<40} {val:.4f}  {bar}")
+
+                    # Print key engineered features for debugging
+                    agg_csv = _ROOT / "ml" / "hack-o-hire" / "data_aggregated.csv"
+                    if agg_csv.exists():
+                        agg = pd.read_csv(agg_csv)
+                        debug_cols = [
+                            "total_txn_amount", "txn_count", "burst_score",
+                            "fund_exit_ratio", "alert_count", "kyc_risk_score",
+                            "distinct_counterparties", "high_risk_country_flag",
+                            "time_to_first_outbound_minutes", "incoming_sources_count",
+                        ]
+                        print(f"\n  Key aggregated features:")
+                        for col in debug_cols:
+                            if col in agg.columns:
+                                print(f"    {col:<40} {agg[col].iloc[0]}")
+            except Exception as e:
+                print(f"  (debug print failed: {e})")
 
         # Assertions
         worthy_ok   = (sar_worthy == expected_worthy)

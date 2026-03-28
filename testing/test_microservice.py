@@ -247,10 +247,11 @@ def run_test():
 
     result = r.json()
 
-    # ── 3. Print results ──────────────────────────────────────────────────────
+    # ── Print raw JSON response ───────────────────────────────────────────────
     print("\n" + "=" * 65)
-    print("RESULTS")
+    print("RAW JSON RESPONSE FROM /analyse")
     print("=" * 65)
+    print(json.dumps(result, indent=2, default=str))
     print(f"  Compliance Passed : {result['compliance_passed']}")
     print(f"  Quality Score     : {result['quality_score']:.4f}")
     print(f"  Typology          : {result['typology']}")
