@@ -3,6 +3,11 @@
 *.env
 !example.env
 
+# Crypto folder (case files - keep README only)
+crypto/*
+!crypto/README.md
+!crypto/.gitkeep
+
 # Python
 __pycache__/
 *.py[cod]

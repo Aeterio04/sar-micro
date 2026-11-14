@@ -1,0 +1,6 @@
+# This file ensures the crypto folder is tracked by git
+# Upload your case files here:
+# - account_transactions.csv
+# - transaction_alerts.csv
+# - customer_kyc.json
+# - case_management.json

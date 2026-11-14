@@ -18,7 +18,7 @@ Run:
     python testing/pipeline.py
 
 Requires:
-    VECTOR_DB_URL, GROQ_API_KEY (or AWS creds for prod) in agentic.env
+    VECTOR_DB_URL, BEDROCK_API_KEY (or GROQ_API_KEY for legacy mode) in agentic.env
     S3 creds if using s3_bucket input; otherwise set transactions_csv fallback
 """
 

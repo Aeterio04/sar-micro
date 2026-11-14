@@ -758,11 +758,16 @@ Every agent writes to `reasoning_traces`:
 
 ### **Environment Variables**
 ```bash
-# LLM Configuration
-GROQ_API_KEY=<your_groq_key>          # Development
-AWS_ACCESS_KEY_ID=<aws_key>           # Production (Bedrock)
+# LLM Configuration (Bedrock - Default)
+LLM_MODE=bedrock
+BEDROCK_API_KEY=<your_bedrock_api_key>
+AWS_ACCESS_KEY_ID=<aws_key>
 AWS_SECRET_ACCESS_KEY=<aws_secret>
 AWS_REGION=us-east-1
+
+# Legacy Groq Mode (Optional)
+# LLM_MODE=groq
+# GROQ_API_KEY=<your_groq_key>
 
 # External APIs
 GNEWS_API_KEY=<gnews_key>             # Agent 4 news search

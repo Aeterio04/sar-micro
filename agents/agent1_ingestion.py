@@ -69,29 +69,41 @@ def agent1_ingestion(state: SARAgentState) -> SARAgentState:
     _tmp_dir = None  # track temp dir for cleanup
 
     # ── 1. Resolve input_dir ───────────────────────────────────────
-    s3_bucket = state.get("s3_bucket", "")
-    s3_prefix = state.get("s3_prefix", "")
-
-    if s3_bucket:
-        # Production path: download all 4 files from S3 into a temp dir
-        input_dir, _tmp_dir, s3_errors = _fetch_from_s3(s3_bucket, s3_prefix, case_id)
-        errors.extend(s3_errors)
-        if not input_dir:
-            return _error_fallback(state, errors)
+    # Priority order:
+    #   1. crypto/ folder (local development with crypto cases)
+    #   2. S3 bucket (production)
+    #   3. transactions_csv fallback (legacy testing)
+    
+    crypto_dir = _PROJECT_ROOT / "crypto"
+    
+    # Check crypto folder first
+    if crypto_dir.exists() and _has_required_files(crypto_dir):
+        input_dir = str(crypto_dir)
+        logger.info(f"Agent 1 [{case_id}] — using crypto folder: {input_dir}")
     else:
-        # Dev/testing fallback: infer input_dir from transactions_csv local path
-        txn_csv = state.get("transactions_csv", "")
-        if txn_csv:
-            input_dir = str(Path(txn_csv).parent)
-            logger.info(f"Agent 1 [{case_id}] — using local fallback: {input_dir}")
+        s3_bucket = state.get("s3_bucket", "")
+        s3_prefix = state.get("s3_prefix", "")
+
+        if s3_bucket:
+            # Production path: download all 4 files from S3 into a temp dir
+            input_dir, _tmp_dir, s3_errors = _fetch_from_s3(s3_bucket, s3_prefix, case_id)
+            errors.extend(s3_errors)
+            if not input_dir:
+                return _error_fallback(state, errors)
         else:
-            msg = (
-                f"[{_ts()}] Agent1 [{case_id}]: "
-                "No s3_bucket or transactions_csv in state. Cannot run ML pipeline."
-            )
-            logger.error(msg)
-            errors.append(msg)
-            return _error_fallback(state, errors)
+            # Dev/testing fallback: infer input_dir from transactions_csv local path
+            txn_csv = state.get("transactions_csv", "")
+            if txn_csv:
+                input_dir = str(Path(txn_csv).parent)
+                logger.info(f"Agent 1 [{case_id}] — using local fallback: {input_dir}")
+            else:
+                msg = (
+                    f"[{_ts()}] Agent1 [{case_id}]: "
+                    "No crypto folder, s3_bucket, or transactions_csv in state. Cannot run ML pipeline."
+                )
+                logger.error(msg)
+                errors.append(msg)
+                return _error_fallback(state, errors)
 
     if not input_dir:
         return _error_fallback(state, errors)
@@ -293,6 +305,27 @@ def _error_fallback(state: SARAgentState, errors: list[str]) -> SARAgentState:
 # ------------------------------------------------------------------ #
 # Helper                                                              #
 # ------------------------------------------------------------------ #
+
+def _has_required_files(directory: Path) -> bool:
+    """
+    Check if the directory contains all 4 required input files.
+    Returns True if all files exist, False otherwise.
+    """
+    required_files = [
+        "account_transactions.csv",
+        "transaction_alerts.csv",
+        "customer_kyc.json",
+        "case_management.json",
+    ]
+    
+    for fname in required_files:
+        if not (directory / fname).exists():
+            logger.debug(f"Missing required file in {directory}: {fname}")
+            return False
+    
+    logger.info(f"All required files found in {directory}")
+    return True
+
 
 def _ts() -> str:
     return datetime.now(timezone.utc).isoformat()
